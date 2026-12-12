@@ -16,6 +16,7 @@ that are already roots, and the scan stops as soon as n - 1 edges are
 taken.  A graph that never connects yields -1.
 """
 
+import heapq
 import os
 
 
@@ -79,6 +80,52 @@ def solve_int(data):
     return kruskal(order, us, vs, ws, n, False)
 
 
+def scan_tokens(order, us, vs, ws, n):
+    """Kruskal scan over byte-token endpoints and weights.
+
+    Endpoints stay decimal byte tokens until an edge is actually
+    scanned, so only scanned edges pay ``int()`` conversion; a loop is
+    recognised by token equality, which is exact because the input
+    spec writes endpoints with no leading zeros.  Taken weights are
+    converted the same way.  Returns the MST weight, or -1 when the
+    scanned edges do not connect the graph.
+    """
+    parent = list(range(n))
+    size = [1] * n
+    total = 0
+    taken = 0
+    need = n - 1
+    for i in order:
+        ut = us[i]
+        vt = vs[i]
+        if ut == vt:
+            continue  # a loop can never join two components
+        u = int(ut)
+        v = int(vt)
+        root_u = parent[u]
+        if root_u != u:
+            while parent[root_u] != root_u:
+                parent[root_u] = parent[parent[root_u]]
+                root_u = parent[root_u]
+            parent[u] = root_u
+        root_v = parent[v]
+        if root_v != v:
+            while parent[root_v] != root_v:
+                parent[root_v] = parent[parent[root_v]]
+                root_v = parent[root_v]
+            parent[v] = root_v
+        if root_u != root_v:
+            if size[root_u] < size[root_v]:
+                root_u, root_v = root_v, root_u
+            parent[root_v] = root_u
+            size[root_u] += size[root_v]
+            total += int(ws[i])
+            taken += 1
+            if taken == need:
+                return total
+    return -1
+
+
 def solve_bytes(data, n, m):
     """Kruskal without converting every weight to an int first.
 
@@ -87,14 +134,30 @@ def solve_bytes(data, n, m):
     of them can enter the tree.  Weights are plain decimal with no sign,
     so zero-padding each token to 19 bytes (2**62 has 19 digits) makes
     lexicographic byte order exactly numeric order; the scan then
-    converts only the weights it actually takes.  Endpoints are small
-    and are converted up front as usual.
+    converts only the weights it actually takes.
+
+    When n is small the tree needs only n - 1 edges, so a partial
+    selection of the lightest edges (``heapq.nsmallest``) plus deferred
+    endpoint conversion avoids sorting and converting the whole edge
+    list; if that prefix does not connect the graph, the scan restarts
+    over the full sorted order, so correctness never depends on the
+    prefix being large enough.
     """
     toks = data.split()
-    us = list(map(int, toks[2::3]))
-    vs = list(map(int, toks[3::3]))
     ws = toks[4::3]
     keys = [w.zfill(19) for w in ws]
+    if n <= 2000:
+        us = toks[2::3]
+        vs = toks[3::3]
+        k = min(m, max(2048, 6 * n))
+        order = heapq.nsmallest(k, range(m), key=keys.__getitem__)
+        result = scan_tokens(order, us, vs, ws, n)
+        if result != -1 or k == m:
+            return result
+        order = sorted(range(m), key=keys.__getitem__)
+        return scan_tokens(order, us, vs, ws, n)
+    us = list(map(int, toks[2::3]))
+    vs = list(map(int, toks[3::3]))
     order = sorted(range(m), key=keys.__getitem__)
     return kruskal(order, us, vs, ws, n, True)
 
